@@ -1,0 +1,5 @@
+# Optional heavy dependencies for local benchmark comparison against original notebook
+sentence-transformers>=3.4.0
+scikit-learn>=1.6.0
+pandas>=2.2.0
+psutil>=6.1.0

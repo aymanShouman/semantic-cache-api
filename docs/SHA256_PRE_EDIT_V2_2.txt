@@ -1,0 +1,9 @@
+﻿# Pre-Edit SHA256 Manifest (v2.2.0)
+# Generated: 2026-12-12T17:33:26.2195343+02:00
+
+4C0F29FDFB5346ABF59E1717ECB962133AE313E180C488BC90DA713AAC81705E  16113  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\app\api\routes.py
+53207429F75E63DE579D06097146E3EF55CFE36AD340CE52B039F64A15733873  2506  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\app\api\schemas.py
+5CEC9DF4C1B2216768405A82A90EC83DFAAD0764B1441021664A90654B309EE0  6421  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\app\security\rate_limit.py
+F9F5E60DD214A586CA711FD706936116D365E0A0D17143BCC50356206271F39A  10449  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\evaluation\evaluate.py
+83D43FFC88CA041A33F549D816200ABF355E4740DDFB7941DA44ED8F8C3719D9  57296  C:\Users\sayma\.gemini\antigravity\scratch\CloudProject\Untitled76.ipynb
+6C821A0B8F6EEC15EBA08FFE24969C35DC414AD21372C845069D0E0D5CCD0F26  60747409  C:\Users\sayma\.gemini\antigravity\scratch\CloudProject\Dataset\questions.csv

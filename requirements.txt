@@ -1,0 +1,25 @@
+# Core API
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+pydantic==2.10.6
+pydantic-settings==2.8.1
+
+# Database & Migrations (PostgreSQL + pgvector)
+SQLAlchemy==2.0.38
+psycopg[binary]==3.2.6
+pgvector==0.3.6
+alembic==1.14.1
+
+# Lightweight Embeddings (NO PyTorch — fits in Render Free 512MB RAM)
+numpy==2.2.3
+onnxruntime==1.21.0
+tokenizers==0.21.1
+huggingface-hub==0.29.3
+
+# LLM Provider
+groq==0.18.0
+httpx==0.28.1
+
+# Testing (dev/CI)
+pytest==8.3.5
+pytest-asyncio==0.25.3

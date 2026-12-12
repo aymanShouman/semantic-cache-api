@@ -1,0 +1,11 @@
+﻿# Pre-Edit SHA256 Manifest (v2.2.2 closure)
+# Generated: 2026-12-12T18:39:04.9347628+02:00
+
+9976D500A2AE19F5E6363A1531C29F5BE23A03939783D418D5DCD6F99A1DB9FF  18932  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\evaluation\evaluate.py
+2F44C16134AB0E9BEB4420CD56C62E1F02D705222A71F547EBA6BF4A7EA5A7A0  8926  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\tests\test_reliability_and_persistence.py
+9678BD64A746C7254C6675A01D3B2AA37E42B43BACC1C07930C7F5E6E91C0E68  5397  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\evaluation\results\run1.json
+4E0ECCBEED9478BB45657A10D52678C8C32352274E2AE9CD99D51191FCEC9B3B  5397  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\evaluation\results\run2.json
+BFB8865D1FC340F73574E3F8E90772CF19A8D06A4349B68B1170ED0435B36322  5731  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\evaluation\results\benchmark_report_v2_2_2.json
+79E47ACC7A54B7CE635192551026683D8E9FCC07B52E32F88518E507936F9A9A  1423  C:\Users\sayma\.gemini\antigravity\scratch\semantic-cache-api\docs\PHASE_2_2_2_VERIFICATION_REPORT.md
+83D43FFC88CA041A33F549D816200ABF355E4740DDFB7941DA44ED8F8C3719D9  57296  C:\Users\sayma\.gemini\antigravity\scratch\CloudProject\Untitled76.ipynb
+6C821A0B8F6EEC15EBA08FFE24969C35DC414AD21372C845069D0E0D5CCD0F26  60747409  C:\Users\sayma\.gemini\antigravity\scratch\CloudProject\Dataset\questions.csv
