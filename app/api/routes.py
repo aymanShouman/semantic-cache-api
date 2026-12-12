@@ -4,10 +4,12 @@ import logging
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import __version__
+from app.api.ui import UI_HTML
 from app.api.schemas import (
     ApiKeySummary,
     CacheEntrySummary,
@@ -102,11 +104,18 @@ def root() -> dict[str, str]:
     return {
         "service": "Semantic Caching LLM API",
         "version": __version__,
+        "ui": "/ui",
         "docs": "/docs",
         "health": "/health",
         "ready": "/ready",
         "note": "POST /query requires an X-API-Key header.",
     }
+
+
+@public_router.get("/ui", response_class=HTMLResponse)
+def ui() -> HTMLResponse:
+    """Self-contained zero-CDN interactive web console."""
+    return HTMLResponse(content=UI_HTML)
 
 
 @public_router.get("/health", response_model=HealthResponse)
