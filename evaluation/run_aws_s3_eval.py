@@ -34,7 +34,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run ONNX evaluation reading/writing directly to S3")
     parser.add_argument("--bucket", default=os.environ.get("S3_BUCKET", ""), required=not bool(os.environ.get("S3_BUCKET")))
     parser.add_argument("--raw-key", default="raw/questions.csv")
-    parser.add_argument("--sample-size", type=int, default=1000)
+    parser.add_argument("--max-rows", type=int, default=2000, help="Bounded stream rows for 1GB t3.micro EC2")
+    parser.add_argument("--sample-size", type=int, default=400)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -46,7 +47,18 @@ def main() -> None:
     print(f"Downloading s3://{args.bucket}/{args.raw_key} via IAM Role...")
     s3.download_file(args.bucket, args.raw_key, str(local_csv))
 
-    all_pairs = load_all_valid_quora_pairs(local_csv)
+    import csv as _csv
+    all_pairs = []
+    with local_csv.open("r", encoding="utf-8", errors="replace", newline="") as f:
+        for row in _csv.DictReader(f):
+            q1 = (row.get("question1") or "").strip()
+            q2 = (row.get("question2") or "").strip()
+            lbl = (row.get("is_duplicate") or "").strip()
+            if q1 and q2 and lbl in ("0", "1"):
+                all_pairs.append((q1, q2, int(lbl)))
+                if args.max_rows > 0 and len(all_pairs) >= args.max_rows:
+                    break
+
     full_val, full_test, split_meta = full_dataset_connected_component_split(all_pairs, val_ratio=0.4, seed=args.seed)
     val_pairs, test_pairs = sample_after_split(full_val, full_test, args.sample_size, val_ratio=0.4, seed=args.seed)
 
@@ -60,8 +72,11 @@ def main() -> None:
 
     def embed_subset(subset: list[dict]):
         t0 = time.perf_counter()
-        v1 = [np.asarray(v, dtype=np.float32) for v in emb.embed_batch([r["q1"] for r in subset])]
-        v2 = [np.asarray(v, dtype=np.float32) for v in emb.embed_batch([r["q2"] for r in subset])]
+        v1, v2 = [], []
+        for i in range(0, len(subset), 32):
+            chunk = subset[i : i + 32]
+            v1.extend(np.asarray(v, dtype=np.float32) for v in emb.embed_batch([r["q1"] for r in chunk]))
+            v2.extend(np.asarray(v, dtype=np.float32) for v in emb.embed_batch([r["q2"] for r in chunk]))
         assert len(v1) == len(subset) and len(v2) == len(subset)
         per_q_ms = ((time.perf_counter() - t0) * 1000.0) / max(1, 2 * len(subset))
         sims = [cosine_sim(a, b) for a, b in zip(v1, v2)]
