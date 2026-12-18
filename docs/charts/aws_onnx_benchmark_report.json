@@ -1,0 +1,172 @@
+{
+  "evaluation_mode": "AWS_EC2_REAL_ONNX_SEMANTIC_EVALUATION",
+  "s3_bucket": "semantic-cache-api-data-023266517175-eu-north-1",
+  "embedding_provider": "onnx",
+  "seed": 42,
+  "tuned_threshold_on_val": 0.71,
+  "val_best_f1": 0.6917,
+  "safety_guard_blocked_on_test": 68,
+  "full_dataset_split_metadata": {
+    "full_dataset_valid_pairs": 2000,
+    "full_dataset_unique_normalized_questions": 3977,
+    "full_dataset_connected_components": 1978,
+    "component_size_distribution_by_pairs": {
+      "1_pair": 1956,
+      "2_to_5_pairs": 22,
+      "6_to_20_pairs": 0,
+      "gt_20_pairs": 0
+    },
+    "max_component_size_pairs": 2,
+    "val_component_count": 793,
+    "test_component_count": 1185,
+    "val_pair_count": 800,
+    "test_pair_count": 1200,
+    "val_label_distribution": {
+      "positive": 309,
+      "negative": 491,
+      "positive_ratio": 0.3862,
+      "negative_ratio": 0.6138
+    },
+    "test_label_distribution": {
+      "positive": 433,
+      "negative": 767,
+      "positive_ratio": 0.3608,
+      "negative_ratio": 0.6392
+    },
+    "direct_question_overlap": 0,
+    "transitive_component_overlap": 0,
+    "dropped_pair_count": 0,
+    "actual_val_ratio": 0.4,
+    "actual_test_ratio": 0.6
+  },
+  "results_on_untouched_test_split": {
+    "1_no_cache_baseline": {
+      "pairs_evaluated": 240,
+      "positive_class_count": 96,
+      "cache_hits": 0,
+      "cache_misses": 240,
+      "hit_rate_pct": 0.0,
+      "miss_rate_pct": 100.0,
+      "false_semantic_cache_hits": 0,
+      "false_cache_hit_rate_pct": null,
+      "false_cache_hit_rate_ci95": null,
+      "precision": null,
+      "precision_ci95": null,
+      "recall": 0.0,
+      "f1": null,
+      "tp": 0,
+      "fp": 0,
+      "tn": 144,
+      "fn": 96,
+      "llm_call_reduction_pct": 0.0,
+      "safety_guard_invocations": null,
+      "latency_breakdown_ms": {
+        "batch_avg_embedding_per_query_ms": null,
+        "similarity_db_lookup_ms": null,
+        "avg_safety_guard_ms": null,
+        "p95_safety_guard_ms": null,
+        "full_request_e2e_ms": null,
+        "live_llm_ms": null
+      }
+    },
+    "2_exact_match_cache": {
+      "pairs_evaluated": 240,
+      "positive_class_count": 96,
+      "cache_hits": 0,
+      "cache_misses": 240,
+      "hit_rate_pct": 0.0,
+      "miss_rate_pct": 100.0,
+      "false_semantic_cache_hits": 0,
+      "false_cache_hit_rate_pct": null,
+      "false_cache_hit_rate_ci95": null,
+      "precision": null,
+      "precision_ci95": null,
+      "recall": 0.0,
+      "f1": null,
+      "tp": 0,
+      "fp": 0,
+      "tn": 144,
+      "fn": 96,
+      "llm_call_reduction_pct": 0.0,
+      "safety_guard_invocations": null,
+      "latency_breakdown_ms": {
+        "batch_avg_embedding_per_query_ms": null,
+        "similarity_db_lookup_ms": null,
+        "avg_safety_guard_ms": null,
+        "p95_safety_guard_ms": null,
+        "full_request_e2e_ms": null,
+        "live_llm_ms": null
+      }
+    },
+    "3_original_semantic_cache_0.80": {
+      "pairs_evaluated": 240,
+      "positive_class_count": 96,
+      "cache_hits": 96,
+      "cache_misses": 144,
+      "hit_rate_pct": 40.0,
+      "miss_rate_pct": 60.0,
+      "false_semantic_cache_hits": 32,
+      "false_cache_hit_rate_pct": 33.33,
+      "false_cache_hit_rate_ci95": [
+        24.71,
+        43.24
+      ],
+      "precision": 0.6667,
+      "precision_ci95": [
+        0.5676,
+        0.7529
+      ],
+      "recall": 0.6667,
+      "f1": 0.6667,
+      "tp": 64,
+      "fp": 32,
+      "tn": 112,
+      "fn": 32,
+      "llm_call_reduction_pct": 40.0,
+      "safety_guard_invocations": null,
+      "latency_breakdown_ms": {
+        "batch_avg_embedding_per_query_ms": 9.2318,
+        "similarity_db_lookup_ms": null,
+        "avg_safety_guard_ms": null,
+        "p95_safety_guard_ms": null,
+        "full_request_e2e_ms": null,
+        "live_llm_ms": null
+      }
+    },
+    "4_improved_semantic_cache": {
+      "pairs_evaluated": 240,
+      "positive_class_count": 96,
+      "cache_hits": 75,
+      "cache_misses": 165,
+      "hit_rate_pct": 31.25,
+      "miss_rate_pct": 68.75,
+      "false_semantic_cache_hits": 24,
+      "false_cache_hit_rate_pct": 32.0,
+      "false_cache_hit_rate_ci95": [
+        22.54,
+        43.21
+      ],
+      "precision": 0.68,
+      "precision_ci95": [
+        0.5679,
+        0.7746
+      ],
+      "recall": 0.5312,
+      "f1": 0.5965,
+      "tp": 51,
+      "fp": 24,
+      "tn": 120,
+      "fn": 45,
+      "llm_call_reduction_pct": 31.25,
+      "safety_guard_invocations": 143,
+      "latency_breakdown_ms": {
+        "batch_avg_embedding_per_query_ms": 9.2318,
+        "similarity_db_lookup_ms": null,
+        "avg_safety_guard_ms": 0.0426,
+        "p95_safety_guard_ms": 0.0663,
+        "full_request_e2e_ms": null,
+        "live_llm_ms": null
+      }
+    }
+  }
+}
