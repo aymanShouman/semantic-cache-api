@@ -20,6 +20,9 @@ huggingface-hub==0.29.3
 groq==0.18.0
 httpx==0.28.1
 
+# AWS S3 integration (uses IAM Instance Profile, zero hardcoded keys)
+boto3==1.37.13
+
 # Testing (dev/CI)
 pytest==8.3.5
 pytest-asyncio==0.25.3

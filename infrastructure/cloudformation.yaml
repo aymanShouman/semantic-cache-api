@@ -1,0 +1,531 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  CS489 Cloud Computing Phase 2 - Semantic Caching LLM API Stack.
+  Provisions VPC (2 AZs, public + private subnets), IGW, Security Groups,
+  S3 bucket (Block Public Access + Versioning), Least-Privilege IAM Role & Instance Profile,
+  ALB + Launch Template + Auto Scaling Group (EC2), CloudWatch LogGroup/Dashboard/Alarm,
+  ECR Repository, and AWS Lambda cache-metrics reporter.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: semantic-cache-api
+  AllowedSSHAndAdminCidr:
+    Type: String
+    Default: 127.0.0.1/32
+    Description: Restrict SSH to your /32 IP (never 0.0.0.0/0). Keep 127.0.0.1/32 to use SSM Session Manager only.
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t2.micro, t3.micro, t3.small]
+  LatestUbuntuAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+    Description: PostgreSQL + pgvector connection string (stored as no-echo parameter)
+  GroqApiKey:
+    Type: String
+    NoEcho: true
+    Description: Groq API key
+  AdminApiKey:
+    Type: String
+    NoEcho: true
+    Description: Admin API key for /admin/*
+  ApiKeyPepper:
+    Type: String
+    NoEcho: true
+    Description: Pepper for API key hashing
+
+Resources:
+  # =========================================================================
+  # B5 — Networking: VPC across 2 AZs (2 Public Subnets + 2 Private Subnets)
+  # =========================================================================
+  MainVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-vpc"
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-igw"
+
+  AttachIGW:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref MainVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MainVPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-public-a"
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MainVPC
+      CidrBlock: 10.0.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-public-b"
+
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MainVPC
+      CidrBlock: 10.0.11.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-private-a"
+
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MainVPC
+      CidrBlock: 10.0.12.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-private-b"
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref MainVPC
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-public-rt"
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachIGW
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetARouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetBRouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref MainVPC
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-private-rt"
+
+  PrivateSubnetARouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetA
+      RouteTableId: !Ref PrivateRouteTable
+
+  PrivateSubnetBRouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetB
+      RouteTableId: !Ref PrivateRouteTable
+
+  # Security Groups (Least Privilege — NO SSH from 0.0.0.0/0)
+  ALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP/80 from Internet to ALB
+      VpcId: !Ref MainVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+  EC2SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow app traffic ONLY from ALB on 8000 and restricted SSH
+      VpcId: !Ref MainVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          SourceSecurityGroupId: !Ref ALBSecurityGroup
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedSSHAndAdminCidr
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+  # =========================================================================
+  # B3 — Storage: S3 Bucket (Block Public Access ON + Versioning Enabled)
+  # =========================================================================
+  DataAndResultsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-data-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  # =========================================================================
+  # B4 — IAM & Security: Least-Privilege EC2 Role & Instance Profile
+  # =========================================================================
+  EC2AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-ec2-role-${AWS::Region}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Policies:
+        - PolicyName: S3DatasetAndResultsAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt DataAndResultsBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub "${DataAndResultsBucket.Arn}/raw/*"
+                  - !Sub "${DataAndResultsBucket.Arn}/processed/*"
+                  - !Sub "${DataAndResultsBucket.Arn}/results/*"
+        - PolicyName: CloudWatchLogsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource: !GetAtt AppLogGroup.Arn
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2AppRole
+
+  # =========================================================================
+  # B7 — Monitoring: CloudWatch LogGroup, Dashboard & Alarm
+  # =========================================================================
+  AppLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/ec2/${ProjectName}"
+      RetentionInDays: 14
+
+  High5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-alb-5xx-alarm"
+      AlarmDescription: Triggers if ALB returns >= 5 5XX errors in 5 minutes
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !GetAtt AppLoadBalancer.LoadBalancerFullName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  MonitoringDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${ProjectName}-dashboard"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "metrics": [
+                  ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${AppLoadBalancer.LoadBalancerFullName}"],
+                  [".", "TargetResponseTime", ".", "."]
+                ],
+                "period": 60,
+                "stat": "Average",
+                "region": "${AWS::Region}",
+                "title": "ALB Requests & Latency"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "metrics": [
+                  ["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${AppAutoScalingGroup}"]
+                ],
+                "period": 60,
+                "stat": "Average",
+                "region": "${AWS::Region}",
+                "title": "EC2 Auto Scaling Group CPU %"
+              }
+            }
+          ]
+        }
+
+  # =========================================================================
+  # B2 & B6 — Compute & Scalability: ALB + Launch Template + Auto Scaling Group
+  # =========================================================================
+  AppLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${ProjectName}-alb"
+      Scheme: internet-facing
+      Type: application
+      Subnets:
+        - !Ref PublicSubnetA
+        - !Ref PublicSubnetB
+      SecurityGroups:
+        - !Ref ALBSecurityGroup
+
+  AppTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${ProjectName}-tg"
+      Port: 8000
+      Protocol: HTTP
+      VpcId: !Ref MainVPC
+      TargetType: instance
+      HealthCheckPath: /ready
+      HealthCheckIntervalSeconds: 30
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+
+  AppALBListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref AppLoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref AppTargetGroup
+
+  AppLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub "${ProjectName}-lt"
+      LaunchTemplateData:
+        ImageId: !Ref LatestUbuntuAmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Arn: !GetAtt EC2InstanceProfile.Arn
+        SecurityGroupIds:
+          - !Ref EC2SecurityGroup
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs:
+              VolumeSize: 16
+              VolumeType: gp3
+              Encrypted: true
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            apt-get update -y
+            apt-get install -y docker.io git
+            systemctl enable --now docker
+
+            cd /opt
+            git clone https://github.com/aymanShouman/semantic-cache-api.git
+            cd semantic-cache-api
+
+            cat <<EOF > .env
+            APP_ENV=production
+            LOG_LEVEL=INFO
+            DATABASE_URL=${DatabaseUrl}
+            LLM_PROVIDER=groq
+            GROQ_API_KEY=${GroqApiKey}
+            GROQ_MODEL=qwen/qwen3.8-27b
+            EMBEDDING_PROVIDER=onnx
+            EMBEDDING_MODEL_NAME=sentence-transformers/all-MiniLM-L6-v2
+            EMBEDDING_MODEL_VERSION=all-MiniLM-L6-v2-onnx-v1
+            EMBEDDING_ONNX_FILE=onnx/model_quint8_avx2.onnx
+            EMBEDDING_CACHE_DIR=/tmp/hf_cache
+            EMBEDDING_LOAD_ON_STARTUP=true
+            ADMIN_API_KEY=${AdminApiKey}
+            API_KEY_PEPPER=${ApiKeyPepper}
+            CORS_ORIGINS=["*"]
+            S3_BUCKET=${DataAndResultsBucket}
+            EOF
+
+            docker build -t semantic-cache-api:latest .
+            docker run -d --name semantic-cache-api --restart unless-stopped \
+              -p 8000:8000 --env-file .env \
+              --log-driver=awslogs \
+              --log-opt awslogs-region=${AWS::Region} \
+              --log-opt awslogs-group=${AppLogGroup} \
+              --log-opt awslogs-create-group=true \
+              semantic-cache-api:latest
+
+  AppAutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: AppALBListener
+    Properties:
+      AutoScalingGroupName: !Sub "${ProjectName}-asg"
+      VPCZoneIdentifier:
+        - !Ref PublicSubnetA
+        - !Ref PublicSubnetB
+      LaunchTemplate:
+        LaunchTemplateId: !Ref AppLaunchTemplate
+        Version: !GetAtt AppLaunchTemplate.LatestVersionNumber
+      MinSize: "1"
+      MaxSize: "2"
+      DesiredCapacity: "1"
+      TargetGroupARNs:
+        - !Ref AppTargetGroup
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 300
+
+  CPUScalingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref AppAutoScalingGroup
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ASGAverageCPUUtilization
+        TargetValue: 60.0
+
+  # =========================================================================
+  # C1 Bonus — Containers: Amazon ECR Repository
+  # =========================================================================
+  ECRRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}"
+      ImageScanningConfiguration:
+        ScanOnPush: true
+
+  # =========================================================================
+  # C2 Bonus — Lambda: Summarizes S3 results & logs to CloudWatch
+  # =========================================================================
+  LambdaSummaryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ReadResultsFromS3
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt DataAndResultsBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: !Sub "${DataAndResultsBucket.Arn}/results/*"
+
+  ResultsSummaryLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-results-summarizer"
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt LambdaSummaryRole.Arn
+      Timeout: 30
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref DataAndResultsBucket
+      Code:
+        ZipFile: |
+          import json
+          import os
+          import boto3
+
+          s3 = boto3.client("s3")
+
+          def handler(event, context):
+              bucket = os.environ["BUCKET_NAME"]
+              resp = s3.list_objects_v2(Bucket=bucket, Prefix="results/")
+              keys = [obj["Key"] for obj in resp.get("Contents", [])]
+              summary = {"bucket": bucket, "result_files": keys, "count": len(keys)}
+              print("S3 Results Summary:", json.dumps(summary))
+              return {"statusCode": 200, "body": json.dumps(summary)}
+
+Outputs:
+  PublicALBUrl:
+    Description: Public Application Load Balancer URL (/ui and /ready)
+    Value: !Sub "http://${AppLoadBalancer.DNSName}/ui"
+  S3BucketName:
+    Description: S3 Bucket for raw/processed/results
+    Value: !Ref DataAndResultsBucket
+  ECRRepositoryUri:
+    Description: Amazon ECR Repository URI (C1 Bonus)
+    Value: !GetAtt ECRRepository.RepositoryUri
+  LambdaFunctionName:
+    Description: AWS Lambda Function Name (C2 Bonus)
+    Value: !Ref ResultsSummaryLambda
+  CloudWatchDashboardName:
+    Description: CloudWatch Dashboard Name (B7)
+    Value: !Ref MonitoringDashboard
